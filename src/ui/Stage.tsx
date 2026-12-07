@@ -34,7 +34,7 @@ const LOW_MARGIN = 20;
 const STEP = 1.25;
 const READABLE = 0.55;
 const NARROW = 720;
-const START = 0.5;
+const NARROW_MARGIN = 12;
 
 const clamp = (k: number) => Math.min(MAX, Math.max(MIN, k));
 
@@ -83,11 +83,8 @@ export function Stage({ doc, panelWidth, rightWidth = 0, minFit = 0, topInset = 
     const w = size.w - inset - insetRight;
     const h = size.h - top - bottom;
     const marginY = below ? LOW_MARGIN : MARGIN;
-    const k = Math.max(FLOOR, Math.min(1, (w - 2 * MARGIN) / geo.lay.width, (h - 2 * marginY) / geo.lay.height));
-    if (size.w <= NARROW && k < START) {
-      const tall = geo.lay.height * START > h - 2 * marginY;
-      return { k: START, x: inset + w / 2 - geo.lay.x[0] * START, y: tall ? top + marginY : top + (h - geo.lay.height * START) / 2 };
-    }
+    const marginX = size.w <= NARROW ? NARROW_MARGIN : MARGIN;
+    const k = Math.max(FLOOR, Math.min(1, (w - 2 * marginX) / geo.lay.width, (h - 2 * marginY) / geo.lay.height));
     return { k, x: inset + (w - geo.lay.width * k) / 2, y: top + (h - geo.lay.height * k) / 2 };
   }, [geo, size, inset, insetRight, below, top, bottom]);
 
