@@ -16,6 +16,16 @@ export const SUGGESTED: Suggested[] = [
   { formula: '⟨↓[classics]↓[⟨↓≠_price↓⟩_0.4]⟩_1', says: 'With probability 1, {x} has a classics child with a child that, with probability at least 0.4, has two children with different prices.' },
   { formula: '⟨↓↓↓[award]≠_author↓↓↓[award]⟩_0.3', says: 'With probability at least 0.3, two nodes with an award three levels below {x} have different authors.' },
   { formula: '¬⟨↓[fiction]↓↓=_price↓[classics]↓↓⟩_0.01', says: 'The probability that a node two levels below a fiction child of {x} and a node two levels below a classics child of {x} have the same price is less than 0.01.' },
+  { formula: '⟨↓[science]⟩_0.5∧¬⟨↓[science]↓[translated]⟩_0.2', says: 'With probability at least 0.5 {x} has a science child, and the probability that {x} has a science child with a translated child is less than 0.2.' },
+  { formula: '⟨↓[science]↓[book]∪↓↓[scifi]↓[book]⟩_0.8', says: 'With probability at least 0.8, a science child of {x} has a book as a child or a scifi node two levels below {x} has one.' },
+  { formula: '⟨↓↓[scifi]↓[book∧¬award]⟩_0.2', says: 'With probability at least 0.2, a scifi node two levels below {x} has a child that is a book without an award.' },
+  { formula: '¬⟨↓↓↓[¬book]⟩_0.01', says: 'The probability that a node three levels below {x} is not a book is less than 0.01.' },
+  { formula: '⟨↓[category]↓[category∧⟨↓[translated]⟩_1]⟩_1', says: 'With probability 1, {x} has a category child with a category child that has, with probability 1, a translated child.' },
+  { formula: '⟨↓↓[fantasy]↓≠_price↓↓[fantasy]↓⟩_0.85', says: 'With probability at least 0.85, two children of a fantasy node two levels below {x} have different prices.' },
+  { formula: '⟨↓↓[fantasy]↓≠_author↓↓[fantasy]↓⟩_0.7∧¬⟨↓↓[fantasy]↓≠_author↓↓[fantasy]↓⟩_0.71', says: 'The probability that two children of a fantasy node two levels below {x} have different authors is at least 0.7 and less than 0.71.' },
+  { formula: '¬⟨↓[science]↓[translated]=_author↓[science]↓[¬translated]⟩_0.01', says: 'The probability that a translated child and a child that is not translated of a science child of {x} have the same author is less than 0.01.' },
+  { formula: '⟨↓[fiction]↓↓≠_author↓[fiction]↓↓⟩_0.9', says: 'With probability at least 0.9, two nodes two levels below a fiction child of {x} have different authors.' },
+  { formula: '⟨↓↓[book]≠_author↓↓[book]⟩_0.3', says: 'With probability at least 0.3, two books two levels below {x} have different authors.' },
 ];
 
 export function nextSuggested(seen: readonly number[], count: number, random: () => number = Math.random): { pick: number; seen: number[] } {

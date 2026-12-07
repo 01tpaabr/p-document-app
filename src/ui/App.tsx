@@ -22,7 +22,7 @@ import { Tex } from './Tex';
 import { PossibleDocs } from './PossibleDocs';
 
 const PANEL = 460;
-const FIRST_WAIT = 6000;
+const FIRST_WAIT = 4000;
 const WAIT = 11500;
 
 function read(xml: string): TNode {
@@ -142,16 +142,44 @@ export default function App() {
     applyTree(t);
   };
 
-  const waiting = auto && view === 'pdoc' && !formulaOpen && !open && selPath === null;
+  const [held, setHeld] = useState(false);
+  useEffect(() => {
+    if (!auto) return;
+    const down = (e: PointerEvent) => {
+      if (e.target instanceof Element && e.target.closest('.stage')) setHeld(true);
+    };
+    const up = () => setHeld(false);
+    window.addEventListener('pointerdown', down, true);
+    window.addEventListener('pointerup', up, true);
+    window.addEventListener('pointercancel', up, true);
+    window.addEventListener('blur', up);
+    return () => {
+      window.removeEventListener('pointerdown', down, true);
+      window.removeEventListener('pointerup', up, true);
+      window.removeEventListener('pointercancel', up, true);
+      window.removeEventListener('blur', up);
+      setHeld(false);
+    };
+  }, [auto]);
+
+  const waiting = auto && view === 'pdoc' && !formulaOpen && !open && selPath === null && !held;
+  const left = useRef(FIRST_WAIT);
   useEffect(() => {
     if (!waiting) return;
+    const began = performance.now();
+    let done = false;
     const t = window.setTimeout(() => {
+      done = true;
+      left.current = WAIT;
       const next = nextSuggested(seen.current, SUGGESTED.length);
       seen.current = next.seen;
       setPick(p => ({ i: next.pick, n: (p?.n ?? 0) + 1 }));
       setFormulaText(SUGGESTED[next.pick].formula);
-    }, pick === null ? FIRST_WAIT : WAIT);
-    return () => window.clearTimeout(t);
+    }, Math.max(300, left.current));
+    return () => {
+      window.clearTimeout(t);
+      if (!done) left.current -= performance.now() - began;
+    };
   }, [waiting, pick]);
   const says = pick ? SUGGESTED[pick.i].says.split('{x}') : null;
 
@@ -248,7 +276,13 @@ export default function App() {
                   ))}
                 </p>
               </Swap>
-              {waiting && <span key={pick.n} className="says-wait" style={{ animationDuration: `${WAIT}ms` }} />}
+              {auto && (
+                <span
+                  key={pick.n}
+                  className="says-wait"
+                  style={{ animationDuration: `${WAIT}ms`, animationPlayState: waiting ? 'running' : 'paused' }}
+                />
+              )}
             </div>
           )}
           <FormulaEditor src={formula ?? ''} onSrc={setFormula} example={formula === null ? EXAMPLES[0].formula : null} onOpen={setFormulaOpen} />

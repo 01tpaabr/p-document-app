@@ -894,11 +894,11 @@ describe('the run of the model checking procedures, step by step', () => {
 });
 
 describe('the formulas that the page writes by itself', () => {
-  it('are 12 different formulas of the library, each with its meaning, and use every operator', () => {
+  it('are 22 different formulas of the library, each with its meaning, and use every operator', () => {
     const lib = doc(LIBRARY);
     const mc = new Checker(lib);
-    expect(SUGGESTED.length).toBe(12);
-    expect(new Set(SUGGESTED.map(s => s.formula)).size).toBe(12);
+    expect(SUGGESTED.length).toBe(22);
+    expect(new Set(SUGGESTED.map(s => s.formula)).size).toBe(22);
     const used = new Set<string>();
     const atoms = new Set<string>();
     const attrs = new Set<string>();
