@@ -94,6 +94,9 @@ function probTex(d: PossibleDoc, n: number): string {
   return `${PR}=${factors.slice(0, n).map(qTex).join('\\cdot ')}${dots}=${value}`;
 }
 
+const PG_FONT = 14;
+const ZOOM_ROOM = 237;
+
 function slots(k: bigint, count: bigint, size: number): (bigint | null)[] {
   const range = (from: bigint, n: number) => Array.from({ length: n }, (_, i) => from + BigInt(i));
   const S = BigInt(size);
@@ -295,8 +298,12 @@ export function PossibleDocs({ doc, explanation, onBack }: Props) {
   const deleted = rows.some(n => !page.d.choices.has(n.id));
   const open = rows.some(n => page.d.choices.get(n.id)?.open);
 
-  const shown = slots(k, count, room.width >= 720 ? 11 : room.width >= 480 ? 7 : 5);
   const slotWidth = `calc(${big(count).length} * 0.7em + 14px)`;
+  const slotPx = Math.max(32, big(count).length * 0.7 * PG_FONT + 14) + 2;
+  const free = room.width - (room.width >= 900 ? 2 * ZOOM_ROOM : 32) - 2 * 38;
+  const most = room.width >= 720 ? 11 : room.width >= 480 ? 7 : 5;
+  const size = [11, 9, 7, 5].find(n => n <= most && n * slotPx <= free) ?? 1;
+  const shown = size === 1 && count > 1n ? [k] : slots(k, count, size);
   const hits = shown.map(i => {
     if (i === null) return [];
     const keep = new Set(pages.space.at(i).keep);

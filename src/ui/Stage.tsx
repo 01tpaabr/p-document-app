@@ -26,6 +26,7 @@ interface Props {
 }
 
 const MIN = 0.25;
+const FLOOR = 0.02;
 const MAX = 4;
 const MARGIN = 56;
 const LOW_MARGIN = 20;
@@ -68,8 +69,11 @@ export function Stage({ doc, panelWidth, rightWidth = 0, minFit = 0, topInset = 
     const kSide = wide ? scale(between, size.h, MARGIN) : 0;
     const kLow = canGoLow ? scale(size.w, lowHeight, LOW_MARGIN) : 0;
     if (wide && kSide >= minFit) return side;
-    if (canGoLow && (kLow >= kSide || size.w <= NARROW)) return low;
-    return wide ? side : whole;
+    const kWhole = scale(size.w, size.h, MARGIN);
+    const speck = (k: number) => k < MIN && kWhole >= 1.25 * k;
+    if (size.w <= NARROW && canGoLow) return low;
+    if (canGoLow && kLow >= kSide) return speck(kLow) ? whole : low;
+    return wide && !speck(kSide) ? side : whole;
   }, [geo, size, panelWidth, rightWidth, topInset, bottomInset, minFit]);
   const { inset, insetRight, top, bottom, below } = place;
 
@@ -78,7 +82,7 @@ export function Stage({ doc, panelWidth, rightWidth = 0, minFit = 0, topInset = 
     const w = size.w - inset - insetRight;
     const h = size.h - top - bottom;
     const marginY = below ? LOW_MARGIN : MARGIN;
-    const k = clamp(Math.min(1, (w - 2 * MARGIN) / geo.lay.width, (h - 2 * marginY) / geo.lay.height));
+    const k = Math.max(FLOOR, Math.min(1, (w - 2 * MARGIN) / geo.lay.width, (h - 2 * marginY) / geo.lay.height));
     if (size.w <= NARROW && k < START) {
       const tall = geo.lay.height * START > h - 2 * marginY;
       return { k: START, x: inset + w / 2 - geo.lay.x[0] * START, y: tall ? top + marginY : top + (h - geo.lay.height * START) / 2 };
@@ -131,7 +135,8 @@ export function Stage({ doc, panelWidth, rightWidth = 0, minFit = 0, topInset = 
       setCam(prev => {
         const v = prev ?? homeRef.current;
         if (!v) return prev;
-        const k = clamp(v.k * factor);
+        const least = Math.min(MIN, homeRef.current?.k ?? MIN);
+        const k = Math.min(MAX, Math.max(least, v.k * factor));
         return { k, x: px - ((px - v.x) * k) / v.k, y: py - ((py - v.y) * k) / v.k };
       });
     },
