@@ -22,7 +22,7 @@ import { Tex } from './Tex';
 import { PossibleDocs } from './PossibleDocs';
 
 const PANEL = 460;
-const FIRST_WAIT = 4000;
+const FIRST_WAIT = 3000;
 const WAIT = 11500;
 
 function read(xml: string): TNode {
