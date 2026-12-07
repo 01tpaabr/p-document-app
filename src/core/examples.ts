@@ -5,45 +5,45 @@ export interface Example {
 }
 
 export const LIBRARY = `<library>
-  <fiction>
-    <fantasy>
-      <Hobbit props="book" data="price=12"/>
+  <fiction props="category fiction">
+    <fantasy props="category fantasy">
+      <Hobbit props="book" data="price=12 author=Tolkien"/>
       <ind name="u1">
-        <Silmarillion prob="0.5" props="book" data="price=15"/>
-        <Earthsea prob="0.7" props="book" data="price=9"/>
+        <Silmarillion prob="0.5" props="book" data="price=15 author=Tolkien"/>
+        <Earthsea prob="0.7" props="book award" data="price=9 author=LeGuin"/>
       </ind>
     </fantasy>
     <ind name="u2">
-      <scifi prob="0.6">
+      <scifi prob="0.6" props="category scifi">
         <mux name="u3">
-          <Dune prob="0.5" props="book" data="price=12"/>
-          <Foundation prob="0.3" props="book" data="price=10"/>
-          <Neuromancer prob="0.2" props="book" data="price=11"/>
+          <Dune prob="0.5" props="book award" data="price=12 author=Herbert"/>
+          <Foundation prob="0.3" props="book" data="price=10 author=Asimov"/>
+          <Neuromancer prob="0.2" props="book award" data="price=11 author=Gibson"/>
         </mux>
       </scifi>
     </ind>
   </fiction>
-  <classics>
-    <epics>
+  <classics props="category classics">
+    <epics props="category epics">
       <mux name="u4">
-        <Iliad prob="0.6" props="book" data="price=14"/>
-        <Odyssey prob="0.4" props="book" data="price=14"/>
+        <Iliad prob="0.6" props="book translated" data="price=14 author=Homer"/>
+        <Odyssey prob="0.4" props="book translated" data="price=14 author=Homer"/>
       </mux>
     </epics>
-    <drama>
-      <Hamlet props="book" data="price=8"/>
+    <drama props="category drama">
+      <Hamlet props="book play" data="price=8 author=Shakespeare"/>
       <ind name="u5">
-        <Macbeth prob="0.7" props="book" data="price=8"/>
-        <Othello prob="0.4" props="book" data="price=7"/>
+        <Macbeth prob="0.7" props="book play" data="price=8 author=Shakespeare"/>
+        <Othello prob="0.4" props="book play" data="price=7 author=Shakespeare"/>
       </ind>
     </drama>
   </classics>
   <ind name="u6">
-    <science prob="0.5">
-      <Origin props="book" data="price=18"/>
+    <science prob="0.5" props="category science">
+      <Origin props="book" data="price=18 author=Darwin"/>
       <mux name="u7">
-        <Principia prob="0.3" props="book" data="price=30"/>
-        <Opticks prob="0.3" props="book" data="price=22"/>
+        <Principia prob="0.3" props="book translated" data="price=30 author=Newton"/>
+        <Opticks prob="0.3" props="book" data="price=22 author=Newton"/>
       </mux>
     </science>
   </ind>

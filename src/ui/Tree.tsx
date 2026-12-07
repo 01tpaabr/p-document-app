@@ -88,9 +88,12 @@ interface GraphicProps {
   onPick?: (id: number | null) => void;
   halo?: ReadonlySet<number>;
   values?: ReadonlyMap<number, string>;
+  wave?: string;
 }
 
-export function TreeGraphic({ doc, geo, marks = NO_MARKS, evalId = -1, selId = null, onPick, halo, values: numbers }: GraphicProps) {
+const WAVE = 90;
+
+export function TreeGraphic({ doc, geo, marks = NO_MARKS, evalId = -1, selId = null, onPick, halo, values: numbers, wave }: GraphicProps) {
   const { boxes, lay, alpha } = geo;
   const { nodes } = doc;
   return (
@@ -112,13 +115,13 @@ export function TreeGraphic({ doc, geo, marks = NO_MARKS, evalId = -1, selId = n
                   const d = (i - (on.length - 1) / 2) * Math.min(SIDE, BAND / (on.length - 1 || 1));
                   return (
                     <line
-                      key={i}
+                      key={wave === undefined ? i : `${wave} ${i}`}
                       x1={x1 + nx * d}
                       y1={y1 + ny * d}
                       x2={x2 + nx * d}
                       y2={y2 + ny * d}
-                      className="edge reach"
-                      style={{ stroke: m.color }}
+                      className={wave === undefined ? 'edge reach' : 'edge reach draw'}
+                      style={{ stroke: m.color, '--d': `${(n.depth - 1) * WAVE}ms` } as React.CSSProperties}
                     />
                   );
                 });
@@ -143,7 +146,7 @@ export function TreeGraphic({ doc, geo, marks = NO_MARKS, evalId = -1, selId = n
           const b = boxes[n.id];
           const x = lay.x[n.id], y = lay.y[n.id];
           const x0 = x - b.w / 2;
-          const rect = (pad: number, cls: string, rx = 0, color?: string, key?: number) => (
+          const rect = (pad: number, cls: string, rx = 0, color?: string, key?: number | string, delay?: number) => (
             <rect
               key={key}
               x={x0 - pad}
@@ -152,7 +155,7 @@ export function TreeGraphic({ doc, geo, marks = NO_MARKS, evalId = -1, selId = n
               height={LINE + 2 * pad}
               rx={rx}
               className={cls}
-              style={color ? { stroke: color } : undefined}
+              style={color ? ({ stroke: color, '--d': delay === undefined ? undefined : `${delay}ms` } as React.CSSProperties) : undefined}
             />
           );
           const hit = marks.filter(m => m.a.has(n.id) || m.b.has(n.id));
@@ -198,7 +201,11 @@ export function TreeGraphic({ doc, geo, marks = NO_MARKS, evalId = -1, selId = n
                 <>
                   {rect(ringPad, 'box')}
                   {lit}
-                  {rings.map((r, i) => rect(r.pad, r.dashed ? 'tgt dashed' : 'tgt', 0, r.color, i))}
+                  {rings.map((r, i) =>
+                    wave === undefined
+                      ? rect(r.pad, r.dashed ? 'tgt dashed' : 'tgt', 0, r.color, i)
+                      : rect(r.pad, r.dashed ? 'tgt dashed draw' : 'tgt draw', 0, r.color, `${wave} ${i}`, n.depth * WAVE + 160),
+                  )}
                   <text x={x0} y={y} className="up" fontSize={FS} dominantBaseline="central">{`[${n.num}]`}</text>
                   <text x={x0 + b.idW + ID_GAP} y={y} className="it" fontSize={FS} dominantBaseline="central">
                     {prime(n.label)}

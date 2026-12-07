@@ -2,12 +2,12 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { Doc } from '../core/pdoc';
 import type { Form } from '../core/formula';
 import { PSEUDOCODE } from '../core/pseudocode';
-import { type Move, type Part, type Trace, land, passedCalls, trace } from '../core/trace';
+import { type Chapter, type Move, type Part, type Trace, land, passedCalls, trace } from '../core/trace';
 import { formTex, nodeTex } from '../core/tex';
 import { Stage } from './Stage';
 import type { Marks } from './Tree';
 import { Tex } from './Tex';
-import { ArrowLeftIcon, ChevronDownIcon, ChevronLeftIcon, ChevronRightIcon, ChevronUpIcon, CodeIcon, OutLeftIcon, OutRightIcon, OverLeftIcon, OverRightIcon } from './icons';
+import { ArrowLeftIcon, ChevronDownIcon, ChevronLeftIcon, ChevronRightIcon, ChevronUpIcon, CodeIcon, OutLeftIcon, OutlineIcon, OutRightIcon, OverLeftIcon, OverRightIcon } from './icons';
 
 interface Props {
   doc: Doc;
@@ -17,6 +17,8 @@ interface Props {
 }
 
 const CODE = 480;
+const OUTLINE = 360;
+const ROOMY = 1400;
 
 const TEX_MARK = /(?<!\\)\$/;
 
@@ -139,6 +141,70 @@ function CallTree({ run, i, onGo }: { run: Trace; i: number; onGo: (step: number
   );
 }
 
+function Outline({ run, doc, i, onGo }: { run: Trace; doc: Doc; i: number; onGo: (step: number) => void }) {
+  const now = run.steps[i].chapter;
+  const hereEl = useRef<HTMLLIElement>(null);
+  const calls = useMemo(() => {
+    const map = new Map<number, Chapter[]>();
+    for (const c of run.chapters) map.set(c.call, [...(map.get(c.call) ?? []), c]);
+    return [...map.values()];
+  }, [run]);
+  const around = new Set<number>();
+  for (let c = now; c >= 0; c = run.chapters[c].parent) around.add(c);
+
+  useEffect(() => {
+    hereEl.current?.scrollIntoView({ block: 'nearest' });
+  }, [now]);
+
+  const checks = (parent: number) => {
+    const list = calls.filter(cs => cs[0].parent === parent);
+    if (list.length === 0) return null;
+    return (
+      <ol className="ol-checks">
+        {list.map(cs => {
+          const part = run.parts[cs[0].call];
+          const open = cs.some(c => around.has(c.id));
+          return (
+            <li key={part.id} className={open ? 'open' : part.first > i ? 'later' : ''}>
+              <button type="button" className="ol-row ol-check" title="Go to its first step" onClick={() => onGo(part.first)}>
+                <span className="ol-what">
+                  <Tex src={formTex(part.form!)} /> at <Tex src={nodeTex(doc, part.x)} />
+                </span>
+                {part.result !== null && i >= part.last && (
+                  <span className="call-result">
+                    <Tex src={`\\to\\ ${part.result}`} />
+                  </span>
+                )}
+                <span className="ol-at">step {part.first + 1}</span>
+              </button>
+              {open && (
+                <ol className="ol-stages">
+                  {cs.map(c => (
+                    <li key={c.id} ref={c.id === now ? hereEl : undefined} className={c.id === now ? 'on' : around.has(c.id) ? 'path' : c.first < 0 || c.first > i ? 'later' : ''} aria-current={c.id === now ? 'step' : undefined}>
+                      <button type="button" className="ol-row" disabled={c.first < 0} title="Go to its first step" onClick={() => onGo(c.first)}>
+                        <span className="ol-n">{c.n}</span>
+                        <span className="ol-title">{c.title}</span>
+                        {c.first >= 0 && <span className="ol-at">step {c.first + 1}</span>}
+                      </button>
+                      {c.id === now && (
+                        <p className="ol-about">
+                          <Rich text={c.about} wrap />
+                        </p>
+                      )}
+                      {around.has(c.id) && checks(c.id)}
+                    </li>
+                  ))}
+                </ol>
+              )}
+            </li>
+          );
+        })}
+      </ol>
+    );
+  };
+  return checks(-1);
+}
+
 export function ModelChecking({ doc, x, formula, onBack }: Props) {
   const run = useMemo(() => trace(doc, x, formula), [doc, x, formula]);
   const last = run.steps.length - 1;
@@ -147,14 +213,28 @@ export function ModelChecking({ doc, x, formula, onBack }: Props) {
   const step = run.steps[i];
   const [passed, setPassed] = useState<{ from: number; to: number } | null>(null);
   const [codeOpen, setCodeOpen] = useState(true);
-  const [wide, setWide] = useState(() => window.innerWidth >= 900);
+  const [outlineOpen, setOutlineOpen] = useState(() => window.innerWidth >= ROOMY);
+  const [width, setWidth] = useState(() => window.innerWidth);
+  const wide = width >= 900;
+  const roomy = width >= ROOMY;
+  const hasOutline = run.chapters.length > 0;
   const lineEl = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
-    const read = () => setWide(window.innerWidth >= 900);
+    const read = () => setWidth(window.innerWidth);
     window.addEventListener('resize', read);
     return () => window.removeEventListener('resize', read);
   }, []);
+  const showCode = (open: boolean) => {
+    setCodeOpen(open);
+    if (open && !wide) setOutlineOpen(false);
+  };
+  const showOutline = (open: boolean) => {
+    setOutlineOpen(open);
+    if (open && !wide) setCodeOpen(false);
+  };
+  const codeShown = codeOpen && (wide || !(outlineOpen && hasOutline));
+  const outlineShown = outlineOpen && hasOutline;
 
   const goTo = useCallback(
     (to: number) => {
@@ -185,7 +265,7 @@ export function ModelChecking({ doc, x, formula, onBack }: Props) {
 
   useEffect(() => {
     lineEl.current?.scrollIntoView({ block: 'nearest' });
-  }, [i, codeOpen]);
+  }, [i, codeShown]);
 
   const frame = step.stack[step.stack.length - 1];
   const proc = PSEUDOCODE[frame.proc];
@@ -195,9 +275,16 @@ export function ModelChecking({ doc, x, formula, onBack }: Props) {
   );
   const values = useMemo(() => new Map(step.values), [step]);
   const clear = useMemo(
-    () => ({ left: codeOpen && wide ? 64 + CODE + 8 : 60, right: 16, top: codeOpen && !wide ? Math.round(window.innerHeight * 0.44) + 22 : 56, bottom: wide ? 150 : 220 }),
-    [codeOpen, wide],
+    () => ({
+      left: codeShown && wide ? 64 + CODE + 8 : 60,
+      right: outlineShown && wide ? 16 + OUTLINE + 8 : 16,
+      top: (codeShown || outlineShown) && !wide ? Math.round(window.innerHeight * 0.44) + 22 : 56,
+      bottom: wide ? 150 : 220,
+    }),
+    [codeShown, outlineShown, wide],
   );
+  const stage = step.chapter >= 0 ? run.chapters[step.chapter] : null;
+  const stageCount = stage ? run.chapters.filter(c => c.call === stage.call).length : 0;
   const done = i === last && !run.stopped;
   const calls = useMemo(() => (passed ? passedCalls(run, passed.from, passed.to) : []), [run, passed]);
   const skipped = passed ? passed.to - passed.from - 1 : 0;
@@ -207,7 +294,8 @@ export function ModelChecking({ doc, x, formula, onBack }: Props) {
     <>
       <Stage
         doc={doc}
-        panelWidth={codeOpen && wide ? 64 + CODE : 0}
+        panelWidth={codeShown && wide ? 64 + CODE : 0}
+        rightWidth={outlineShown && roomy ? 16 + OUTLINE : 0}
         bottomInset={130}
         selId={null}
         marks={marks}
@@ -219,16 +307,35 @@ export function ModelChecking({ doc, x, formula, onBack }: Props) {
       <button type="button" className="icon-btn back" aria-label="Back to the p-document" title="Back" onClick={onBack}>
         <ArrowLeftIcon />
       </button>
-      {!codeOpen && (
-        <button type="button" className="icon-btn mc-open-code" aria-label="Show the pseudocode" aria-expanded={false} title="Pseudocode" onClick={() => setCodeOpen(true)}>
+      {!codeShown && (
+        <button type="button" className="icon-btn mc-open-code" aria-label="Show the pseudocode" aria-expanded={false} title="Pseudocode" onClick={() => showCode(true)}>
           <CodeIcon />
         </button>
       )}
-      {codeOpen && (
+      {hasOutline && !outlineShown && (
+        <button type="button" className="icon-btn mc-open-outline" aria-label="Show the outline" aria-expanded={false} title="Outline" onClick={() => showOutline(true)}>
+          <OutlineIcon />
+        </button>
+      )}
+      {outlineShown && (
+        <aside className="float-card mc-outline" style={{ width: OUTLINE }} aria-label="Outline">
+          <div className="card-head">
+            <span className="h">Outline</span>
+            <button type="button" className="icon-btn card-toggle" aria-expanded aria-label="Collapse the outline" title="Collapse" onClick={() => showOutline(false)}>
+              <ChevronUpIcon />
+            </button>
+          </div>
+          <p className="mc-calls-note">The thresholds and the data tests of the run, with the stages of each. A row goes to the step where it begins.</p>
+          <div className="mc-scroll">
+            <Outline run={run} doc={doc} i={i} onGo={goTo} />
+          </div>
+        </aside>
+      )}
+      {codeShown && (
         <aside className="float-card mc-code" style={{ width: CODE }} aria-label="Pseudocode">
           <div className="card-head">
             <span className="h">Pseudocode</span>
-            <button type="button" className="icon-btn card-toggle" aria-expanded aria-label="Collapse the pseudocode" title="Collapse" onClick={() => setCodeOpen(false)}>
+            <button type="button" className="icon-btn card-toggle" aria-expanded aria-label="Collapse the pseudocode" title="Collapse" onClick={() => showCode(false)}>
               <ChevronUpIcon />
             </button>
           </div>
@@ -265,6 +372,14 @@ export function ModelChecking({ doc, x, formula, onBack }: Props) {
         </span>
       </div>
       <div className="mc-bar">
+        {stage && !outlineShown && (
+          <button type="button" className="mc-stage" title="Show the outline" onClick={() => showOutline(true)}>
+            {stage.title}
+            <span>
+              {stage.n} of {stageCount}
+            </span>
+          </button>
+        )}
         <p className="mc-say" key={i} aria-live="polite">
           <Rich text={step.say} wrap />
           {i === last && run.stopped && ' The run has more steps than this view shows and stops here.'}

@@ -114,6 +114,15 @@ export function StepsIcon() {
   );
 }
 
+export function OutlineIcon() {
+  return (
+    <svg viewBox="0 0 22 22" aria-hidden="true">
+      <path d="M8 5.5h10.5M8 11h10.5M8 16.5h10.5" />
+      <path d="M3.5 5.5h1.5M3.5 11h1.5M3.5 16.5h1.5" />
+    </svg>
+  );
+}
+
 export function CodeIcon() {
   return (
     <svg viewBox="0 0 22 22" aria-hidden="true">

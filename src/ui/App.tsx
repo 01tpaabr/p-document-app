@@ -1,8 +1,9 @@
-import { useCallback, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { type Kind, type TNode, indexTree, leaf, updateAt, validate } from '../core/pdoc';
 import { parseXml, serializeXml } from '../core/xml';
 import { ONE, ZERO, add, cmp, fmt, parseQ, sub } from '../core/rational';
 import { EXAMPLES } from '../core/examples';
+import { SUGGESTED, nextSuggested } from '../core/suggested';
 import { parseFormula } from '../core/formula';
 import { Checker } from '../core/mc';
 import { explain } from '../core/explain';
@@ -16,9 +17,13 @@ import { FormulaEditor } from './FormulaEditor';
 import { NodeEditor } from './NodeEditor';
 import { ArrowLeftIcon, DocumentIcon, DocumentsIcon, StepsIcon } from './icons';
 import { ModelChecking } from './ModelChecking';
+import { Swap } from './Swap';
+import { Tex } from './Tex';
 import { PossibleDocs } from './PossibleDocs';
 
 const PANEL = 460;
+const FIRST_WAIT = 6000;
+const WAIT = 11500;
 
 function read(xml: string): TNode {
   const r = parseXml(xml);
@@ -33,7 +38,17 @@ export default function App() {
   const [selPath, setSelPath] = useState<string | null>(null);
   const [formula, setFormulaText] = useState<string | null>(null);
   const [evalPath, setEvalPath] = useState('');
-  const setFormula = setFormulaText;
+  const [auto, setAuto] = useState(true);
+  const [pick, setPick] = useState<{ i: number; n: number } | null>(null);
+  const seen = useRef<number[]>([]);
+  const [formulaOpen, setFormulaOpen] = useState(false);
+  const setFormula = (s: string) => {
+    if (s === formula) return;
+    if (formula === null && s === EXAMPLES[0].formula) return setFormulaText(s);
+    setAuto(false);
+    setPick(null);
+    setFormulaText(s);
+  };
   const [view, setView] = useState<'pdoc' | 'docs' | 'mc'>('pdoc');
   const [returned, setReturned] = useState(false);
   const back = useCallback(() => {
@@ -84,11 +99,13 @@ export default function App() {
   const sayAt = explanation?.reaches.some(h => !h.direct) ?? false;
 
   const changeXml = (s: string) => {
+    setAuto(false);
     setXml(s);
     const r = parseXml(s);
     if (r.ok) setTree(r.tree);
   };
   const applyTree = (t: TNode) => {
+    setAuto(false);
     setTree(t);
     setXml(serializeXml(t));
   };
@@ -125,6 +142,19 @@ export default function App() {
     applyTree(t);
   };
 
+  const waiting = auto && view === 'pdoc' && !formulaOpen && !open && selPath === null;
+  useEffect(() => {
+    if (!waiting) return;
+    const t = window.setTimeout(() => {
+      const next = nextSuggested(seen.current, SUGGESTED.length);
+      seen.current = next.seen;
+      setPick(p => ({ i: next.pick, n: (p?.n ?? 0) + 1 }));
+      setFormulaText(SUGGESTED[next.pick].formula);
+    }, pick === null ? FIRST_WAIT : WAIT);
+    return () => window.clearTimeout(t);
+  }, [waiting, pick]);
+  const says = pick ? SUGGESTED[pick.i].says.split('{x}') : null;
+
   const hasNode = selId !== null;
   useLayoutEffect(() => {
     if (view !== 'pdoc') return;
@@ -160,6 +190,7 @@ export default function App() {
         marks={marks}
         evalId={explanation ? evalId : -1}
         onPick={id => setSelPath(id === null ? null : doc.nodes[id].path)}
+        wave={auto && pick ? `${pick.n}` : undefined}
       />
       <button
         ref={opener}
@@ -204,7 +235,24 @@ export default function App() {
         <StepsIcon />
       </button>
       <div className="pdoc-right" ref={rightCards}>
-        <FormulaEditor src={formula ?? ''} onSrc={setFormula} example={formula === null ? EXAMPLES[0].formula : null} />
+        <div className="formula-row">
+          {says && pick && (
+            <div className="formula-says">
+              <Swap id={pick.n} className="block">
+                <p>
+                  {says.map((text, k) => (
+                    <span key={k}>
+                      {k > 0 && <Tex src={nodeTex(doc, evalId)} />}
+                      {text}
+                    </span>
+                  ))}
+                </p>
+              </Swap>
+              {waiting && <span key={pick.n} className="says-wait" style={{ animationDuration: `${WAIT}ms` }} />}
+            </div>
+          )}
+          <FormulaEditor src={formula ?? ''} onSrc={setFormula} example={formula === null ? EXAMPLES[0].formula : null} onOpen={setFormulaOpen} />
+        </div>
         <Evaluator
           doc={doc}
           missing={missing}

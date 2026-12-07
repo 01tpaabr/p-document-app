@@ -23,6 +23,7 @@ interface Props {
   focus?: number[];
   clear?: { left: number; right: number; top: number; bottom: number };
   values?: ReadonlyMap<number, string>;
+  wave?: string;
 }
 
 const MIN = 0.25;
@@ -37,7 +38,7 @@ const START = 0.5;
 
 const clamp = (k: number) => Math.min(MAX, Math.max(MIN, k));
 
-export function Stage({ doc, panelWidth, rightWidth = 0, minFit = 0, topInset = 0, bottomInset = 0, selId, marks = NO_MARKS, evalId = -1, onPick, focus, clear, values }: Props) {
+export function Stage({ doc, panelWidth, rightWidth = 0, minFit = 0, topInset = 0, bottomInset = 0, selId, marks = NO_MARKS, evalId = -1, onPick, focus, clear, values, wave }: Props) {
   const host = useRef<HTMLDivElement>(null);
   const [size, setSize] = useState<{ w: number; h: number } | null>(null);
   const [cam, setCam] = useState<Camera | null>(null);
@@ -262,6 +263,7 @@ export function Stage({ doc, panelWidth, rightWidth = 0, minFit = 0, topInset = 
               selId={selId}
               halo={halo}
               values={values}
+              wave={wave}
               onPick={onPick && (id => {
                 if (!dragged.current) onPick(id);
               })}

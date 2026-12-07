@@ -5,11 +5,13 @@ import { Tex } from './Tex';
 import { FormulaField } from './FormulaField';
 import { ChevronUpIcon, KeysIcon } from './icons';
 import { closeCard, useClickAway, useGrowingHeight } from './cardMotion';
+import { Swap } from './Swap';
 
 interface Props {
   src: string;
   onSrc: (s: string) => void;
   example: string | null;
+  onOpen?: (open: boolean) => void;
 }
 
 const KEYS: [string, string][] = [
@@ -29,8 +31,9 @@ const SPACE = 'A space after =_e, before down';
 const WIDTH = 440;
 const roomFor = (windowWidth: number) => windowWidth - (windowWidth >= 560 ? 84 : 32);
 
-export function FormulaEditor({ src, onSrc, example }: Props) {
+export function FormulaEditor({ src, onSrc, example, onOpen }: Props) {
   const [open, setOpen] = useState(false);
+  useEffect(() => onOpen?.(open), [open, onOpen]);
   const [keys, setKeys] = useState(false);
   const tapped = useRef<boolean | null>(null);
   useEffect(() => {
@@ -111,7 +114,9 @@ export function FormulaEditor({ src, onSrc, example }: Props) {
       {!open ? (
         <button ref={opener} type="button" className="icon-btn phi-btn" aria-expanded={false} aria-label="Show the formula" title="Formula" onClick={show}>
           <span className="phi-tex">
-            <Tex src={tex} />
+            <Swap id={tex}>
+              <Tex src={tex} />
+            </Swap>
           </span>
         </button>
       ) : (

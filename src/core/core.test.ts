@@ -5,7 +5,7 @@ import { indexTree, validate, type Doc, type TNode } from './pdoc';
 import { asTyped, parseFormula, type Dia, type Form, type Path } from './formula';
 import { Checker } from './mc';
 import { explain, inDocument } from './explain';
-import { type Trace, land, passedCalls, trace } from './trace';
+import { type Chapter, type Trace, land, passedCalls, trace } from './trace';
 import { PSEUDOCODE } from './pseudocode';
 import { Semantics, worlds } from './worlds';
 import { PxSpace, agrees } from './pxspace';
@@ -13,6 +13,7 @@ import { candidates, readChoice, setText } from './fixed';
 import { formTex, typedTex } from './tex';
 import { fmt, mk, parseQ, eq, add, mul as mulQ, ZERO, ONE } from './rational';
 import { CATALOGUE, EXAMPLES, LIBRARY, PAIRS, TARGETS } from './examples';
+import { SUGGESTED, nextSuggested } from './suggested';
 
 function doc(xml: string): Doc {
   const r = parseXml(xml);
@@ -582,16 +583,66 @@ describe('the run of the model checking procedures, step by step', () => {
     drawn.add(tex);
     katex.renderToString(tex, { throwOnError: true, strict: 'ignore' });
   };
+  const read = new Set<string>();
+  const reads = (say: string) => {
+    if (read.has(say)) return;
+    read.add(say);
+    const parts = say.split(/(?<!\\)\$/);
+    if (parts.length % 2 === 0) throw new Error(`a $ without its pair in: ${say}`);
+    parts.forEach((part, i) => {
+      if (i % 2) draws(part);
+      else if (/[\\{}]|undefined|NaN/.test(part)) throw new Error(`TeX outside the $ marks in: ${say}`);
+    });
+  };
   const canBeDrawn = (t: Trace) => {
     for (const s of t.steps) {
-      const parts = s.say.split(/(?<!\\)\$/);
-      if (parts.length % 2 === 0) throw new Error(`a $ without its pair in: ${s.say}`);
-      parts.forEach((part, i) => {
-        if (i % 2) draws(part);
-        else if (/[\\{}]|undefined|NaN/.test(part)) throw new Error(`TeX outside the $ marks in: ${s.say}`);
-      });
+      reads(s.say);
       for (const fr of s.stack) draws(fr.args);
     }
+    for (const c of t.chapters) reads(c.about);
+  };
+
+  const chaptersAreStages = (t: Trace) => {
+    const byCall = new Map<number, Chapter[]>();
+    t.chapters.forEach((c, id) => {
+      if (c.id !== id) throw new Error('a chapter is not at its place');
+      const list = byCall.get(c.call) ?? [];
+      list.push(c);
+      byCall.set(c.call, list);
+    });
+    const stageAt = (q: number, step: number): number => {
+      while (q >= 0 && !byCall.has(q)) q = t.parts[q].parent;
+      if (q < 0) return -1;
+      const c = byCall.get(q)!.find(k => k.first >= 0 && k.first <= step && step <= k.last);
+      if (!c) throw new Error(`step ${step} is in no stage of its call`);
+      return c.id;
+    };
+    let begun = 0;
+    for (const p of t.parts) {
+      const cs = byCall.get(p.id);
+      const dia = p.kind === 'call' && p.proc === 'Check' && p.form !== undefined && p.form.t !== 'prop' && p.form.t !== 'not' && p.form.t !== 'and';
+      if (!dia) {
+        if (cs) throw new Error('a part that checks no threshold and no data test has chapters');
+        continue;
+      }
+      if (!cs || cs.length !== (p.form!.t === 'dia' ? 4 : 5)) throw new Error('a threshold or a data test without its stages');
+      const on = cs.filter(c => c.first >= 0);
+      if (on.length === 0 || (!t.stopped && on.length !== cs.length)) throw new Error('a stage has not begun');
+      cs.forEach((c, k) => {
+        if (c.n !== k + 1) throw new Error('the stages are not numbered in order');
+        if ((c.first >= 0) !== k < on.length) throw new Error('a stage has begun after one that has not');
+        if (c.parent !== stageAt(p.parent, p.first)) throw new Error('the chapter of a call is not made in the stage around it');
+      });
+      on.forEach((c, k) => {
+        if (c.first !== (k ? on[k - 1].last + 1 : p.first) || c.last < c.first) throw new Error('the stages do not follow each other');
+      });
+      if (on[on.length - 1].last !== p.last) throw new Error('the stages do not end with their call');
+      begun += on.length;
+    }
+    t.steps.forEach((s, i) => {
+      if (s.chapter !== stageAt(s.part, i)) throw new Error(`step ${i} is not in the stage of its threshold or data test`);
+    });
+    return begun;
   };
 
   const partsAreATree = (t: Trace, d: Doc, checker: Checker) => {
@@ -692,6 +743,7 @@ describe('the run of the model checking procedures, step by step', () => {
     let parts = 0;
     let loops = 0;
     let results = 0;
+    let stages = 0;
     const procs = new Set<string>();
     for (let i = 0; i < DOCS; i++) {
       const d = indexTree(randomDoc(rand, 12));
@@ -705,6 +757,7 @@ describe('the run of the model checking procedures, step by step', () => {
           lineExists(t);
           canBeDrawn(t);
           const tree = partsAreATree(t, d, checker);
+          stages += chaptersAreStages(t);
           parts += tree.parts;
           loops += tree.loops;
           results += tree.compared;
@@ -728,7 +781,7 @@ describe('the run of the model checking procedures, step by step', () => {
       }
     }
     expect([...procs].sort()).toEqual(['Check', 'Pairs', 'PairsDifferent', 'Target', 'probAtLeastOnePair', 'probAtLeastOneTarget']);
-    console.log(`run: ${DOCS} p-documents (at most 12 nodes), ${FORMULAS} formulas each, ${runs} runs, ${steps} steps, longest ${longest}, ${probs} probabilities compared, ${stopped} runs stopped at 20000 steps, ${drawn.size} different TeX parts drawn, ${parts} parts of which ${loops} loops, ${results} results of Check and Target compared`);
+    console.log(`run: ${DOCS} p-documents (at most 12 nodes), ${FORMULAS} formulas each, ${runs} runs, ${steps} steps, longest ${longest}, ${probs} probabilities compared, ${stopped} runs stopped at 20000 steps, ${drawn.size} different TeX parts drawn, ${parts} parts of which ${loops} loops, ${results} results of Check and Target compared, ${stages} stages of thresholds and data tests`);
   }, 60000);
 
   it('runs the examples of the app', () => {
@@ -739,6 +792,7 @@ describe('the run of the model checking procedures, step by step', () => {
       lineExists(t);
       canBeDrawn(t);
       partsAreATree(t, d, new Checker(d));
+      chaptersAreStages(t);
       expect(t.stopped).toBe(false);
       expect(t.holds).toBe(new Checker(d).check(0, f));
     }
@@ -749,6 +803,41 @@ describe('the run of the model checking procedures, step by step', () => {
     expect(stop.stopped).toBe(true);
     expect(stop.holds).toBe(null);
     partsAreATree(stop, lib, new Checker(lib));
+    chaptersAreStages(stop);
+  });
+
+  it('records the stages of a threshold and of a data test, and of a threshold inside a test', () => {
+    const lib = doc(LIBRARY);
+    const t = trace(lib, 0, form('⟨↓↓↓[book]⟩_0.9'));
+    expect(t.chapters.map(c => c.title)).toEqual(['The question', 'The targets', 'The probability', 'The answer']);
+    const [question, targets, probability, answer] = t.chapters;
+    expect([question.first, question.last]).toEqual([0, 1]);
+    const target = t.parts.find(p => p.proc === 'Target')!;
+    expect([targets.first, targets.last]).toEqual([target.first - 1, target.last + 1]);
+    expect(probability.first).toBe(target.last + 2);
+    expect([answer.first, answer.last]).toEqual([t.steps.length - 1, t.steps.length - 1]);
+    expect(targets.about).toContain('A test inside the path');
+    expect(trace(lib, 0, form('⟨↓↓⟩_0.9')).chapters[1].about).not.toContain('A test inside the path');
+
+    const pair = trace(doc(PAIRS), 0, form('⟨↓ =_e ↓↓⟩_0.5'));
+    expect(pair.chapters.map(c => c.title)).toEqual(['The question', 'The pairs', 'The trees', 'The probability', 'The answer']);
+    expect(pair.chapters.every(c => c.call === 0 && c.parent === -1)).toBe(true);
+    const pairs = pair.parts.find(p => p.proc === 'Pairs')!;
+    expect([pair.chapters[1].first, pair.chapters[1].last]).toEqual([pairs.first - 1, pairs.last]);
+    const first = pair.parts.find(p => p.proc === 'probAtLeastOnePair')!;
+    expect([pair.chapters[3].first, pair.chapters[3].last]).toEqual([first.first - 1, first.last]);
+
+    const nested = trace(lib, 0, form('⟨↓↓[⟨↓⟩_0.5]⟩_0.3'));
+    const outer = nested.chapters.filter(c => c.call === 0);
+    const inner = nested.chapters.filter(c => c.call !== 0);
+    expect(outer.length).toBe(4);
+    expect(inner.length).toBeGreaterThan(0);
+    expect(inner.every(c => c.parent === outer[1].id)).toBe(true);
+    expect(new Set(inner.map(c => c.call)).size).toBe(inner.length / 4);
+    const stop = trace(lib, 0, form('⟨↓↓↓[book]⟩_0.9'), 10);
+    expect(stop.chapters.map(c => c.first >= 0)).toEqual([true, true, false, false]);
+    expect(stop.chapters[1].last).toBe(stop.steps.length - 1);
+    console.log(`stages: ${nested.chapters.length / 4} thresholds in ⟨↓↓[⟨↓⟩_0.5]⟩_0.3 on the library, ${inner.length / 4} of them inside the stage of the targets`);
   });
 
   it('records the calls of the library run with what they return', () => {
@@ -801,5 +890,75 @@ describe('the run of the model checking procedures, step by step', () => {
     const says = trace(d, 0, form('⟨↓ =_e ↓↓⟩_0.5')).steps.map(s => s.say);
     expect(says.some(say => say.includes('a\\$b'))).toBe(true);
     console.log(`TeX characters: 6 formulas on one p-document of 10 nodes, ${drawn.size - before} more TeX parts drawn`);
+  });
+});
+
+describe('the formulas that the page writes by itself', () => {
+  it('are 12 different formulas of the library, each with its meaning, and use every operator', () => {
+    const lib = doc(LIBRARY);
+    const mc = new Checker(lib);
+    expect(SUGGESTED.length).toBe(12);
+    expect(new Set(SUGGESTED.map(s => s.formula)).size).toBe(12);
+    const used = new Set<string>();
+    const atoms = new Set<string>();
+    const attrs = new Set<string>();
+    const inPath = (p: Path): void => {
+      used.add(`path ${p.t}`);
+      if (p.t === 'seq' || p.t === 'union') (inPath(p.a), inPath(p.b));
+      else if (p.t === 'test') inForm(p.f);
+    };
+    const inForm = (f: Form): void => {
+      used.add(f.t);
+      if (f.t === 'prop') atoms.add(f.p);
+      else if (f.t === 'not') inForm(f.f);
+      else if (f.t === 'and') (inForm(f.a), inForm(f.b));
+      else if (f.t === 'dia') inPath(f.a);
+      else (attrs.add(f.e), inPath(f.a), inPath(f.b));
+    };
+    const report: string[] = [];
+    SUGGESTED.forEach((s, i) => {
+      const f = form(s.formula);
+      inForm(f);
+      expect(asTyped(s.formula)).toBe(s.formula);
+      expect(s.says.split('{x}').length).toBeGreaterThan(1);
+      expect(s.says.endsWith('.')).toBe(true);
+      const t = trace(lib, 0, f);
+      expect(t.stopped).toBe(false);
+      expect(t.holds).toBe(mc.check(0, f));
+      report.push(`${i + 1} ${t.holds ? 'holds' : 'fails'} in ${t.steps.length} steps`);
+    });
+    expect([...used].sort()).toEqual(['and', 'dia', 'eq', 'neq', 'not', 'path down', 'path seq', 'path test', 'path union', 'prop']);
+    for (const p of atoms) expect(lib.nodes.some(n => n.props.has(p))).toBe(true);
+    for (const e of attrs) expect(lib.nodes.some(n => n.data.has(e))).toBe(true);
+    console.log(`suggested: ${report.join('; ')}`);
+  });
+
+  it('shows every formula once before any is shown again, and never the same one twice in a row', () => {
+    let state = 12345;
+    const random = () => {
+      state = (state * 1103515245 + 12345) % 2147483648;
+      return state / 2147483648;
+    };
+    let rounds = 0;
+    for (const count of [1, 2, 3, 20]) {
+      for (let run = 0; run < 200; run++) {
+        let seen: number[] = [];
+        const shown: number[] = [];
+        for (let k = 0; k < 5 * count; k++) {
+          const next = nextSuggested(seen, count, random);
+          seen = next.seen;
+          shown.push(next.pick);
+        }
+        for (let r = 0; r < 5; r++) {
+          expect([...shown.slice(r * count, (r + 1) * count)].sort((a, b) => a - b)).toEqual(Array.from({ length: count }, (_, i) => i));
+          rounds++;
+        }
+        if (count > 1) for (let k = 1; k < shown.length; k++) expect(shown[k]).not.toBe(shown[k - 1]);
+      }
+    }
+    expect(nextSuggested([], 20, () => 0).pick).toBe(0);
+    expect(nextSuggested([], 20, () => 0.999999).pick).toBe(19);
+    expect(nextSuggested([], 20, () => 1).pick).toBe(19);
+    console.log(`suggested: ${rounds} rounds of 1, 2, 3 and 20 formulas`);
   });
 });

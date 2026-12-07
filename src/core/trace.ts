@@ -35,8 +35,20 @@ export interface Part {
   value: Value | null;
 }
 
+export interface Chapter {
+  id: number;
+  call: number;
+  parent: number;
+  n: number;
+  title: string;
+  about: string;
+  first: number;
+  last: number;
+}
+
 export interface Step {
   part: number;
+  chapter: number;
   stack: Frame[];
   say: string;
   at: number;
@@ -50,6 +62,7 @@ export interface Step {
 export interface Trace {
   steps: Step[];
   parts: Part[];
+  chapters: Chapter[];
   holds: boolean | null;
   stopped: boolean;
   probs: { x: number; dia: Dia; value: Q }[];
@@ -76,11 +89,14 @@ const plain = (q: Q) => {
   return f.exact ? f.text : `${q.n}/${q.d}`;
 };
 const truth = (v: boolean) => (v ? 'true' : 'false');
+const hasTest = (a: Path): boolean => a.t === 'test' || ((a.t === 'seq' || a.t === 'union') && (hasTest(a.a) || hasTest(a.b)));
 
 class Run {
   steps: Step[] = [];
   parts: Part[] = [];
   probs: Trace['probs'] = [];
+  chapters: Chapter[] = [];
+  private outlines: { ids: number[]; at: number }[] = [];
   private stack: (Frame & { vis: Vis; part: number })[] = [];
   private open: number[] = [];
 
@@ -123,6 +139,62 @@ class Run {
   }
   close() {
     for (const part of this.parts) if (part.last < 0) part.last = this.steps.length - 1;
+    for (const c of this.chapters) if (c.first >= 0 && c.last < 0) c.last = this.steps.length - 1;
+  }
+
+  private chapterNow(): number {
+    const top = this.outlines[this.outlines.length - 1];
+    return top && top.at >= 0 ? top.ids[top.at] : -1;
+  }
+  private outline(stages: [title: string, about: string][]) {
+    const call = this.stack[this.stack.length - 1].part;
+    const parent = this.chapterNow();
+    const ids = stages.map(([title, about], k) => {
+      const id = this.chapters.length;
+      this.chapters.push({ id, call, parent, n: k + 1, title, about, first: -1, last: -1 });
+      return id;
+    });
+    this.outlines.push({ ids, at: -1 });
+  }
+  private stage(k: number) {
+    const top = this.outlines[this.outlines.length - 1];
+    if (top.at >= 0) this.chapters[top.ids[top.at]].last = this.steps.length - 1;
+    top.at = k;
+    this.chapters[top.ids[k]].first = this.steps.length;
+  }
+  private endOutline() {
+    const top = this.outlines.pop()!;
+    this.chapters[top.ids[top.at]].last = this.steps.length - 1;
+  }
+
+  private thresholdStages(f: Extract<Dia, { t: 'dia' }>, x: number): [string, string][] {
+    const A = m(pathTex(f.a));
+    const X = m(this.n(x));
+    const V = m('v');
+    return [
+      ['The question', `The threshold needs the probability that, in the random document, ${A} leads from ${X} to some node. It holds at ${X} when this probability is at least ${m(f.qText)}.`],
+      ['The targets', `${m(`\\mathrm{Target}(${pathTex(f.a)},\\,${this.n(x)})`)} gives the ordinary nodes where ${A} ends when it starts at ${X}. They are the targets.${hasTest(f.a) ? ` A test inside the path is decided by ${m('\\mathrm{Check}')} on the model, with the same answer in every possible document.` : ''} A possible document has a node where ${A} ends exactly when it contains a target. So the problem is the probability that at least one target exists.`],
+      ['The probability', `A target exists exactly when every choice on the way from the root to it is made. ${m('\\mathrm{probAtLeastOneTarget}')} goes down the reach. For a node ${V} it returns the probability that at least one target at ${V} or below ${V} exists, given that ${V} exists. A target returns ${m('1')}. A mux node chooses at most one child, so the numbers of its children are added. The children of an ind node and of an ordinary node are independent. So the probability that no child has a target at or below it is a product with one factor for each child, and the result is ${m('1')} minus this product. The number of a child of a distributional node is first multiplied by the probability that the node chooses it.`],
+      ['The answer', `The root exists in every possible document. So the call at the root returns the probability that at least one target exists, and it is compared with ${m(f.qText)}.`],
+    ];
+  }
+
+  private dataStages(f: Extract<Dia, { t: 'eq' | 'neq' }>, x: number): [string, string][] {
+    const equal = f.t === 'eq';
+    const same = equal ? 'the same value' : 'different values';
+    const A = m(pathTex(f.a));
+    const B = m(pathTex(f.b));
+    const X = m(this.n(x));
+    const e = m(labelTex(f.e));
+    const y = m('y');
+    const z = m('z');
+    return [
+      ['The question', `The data ${equal ? 'equality' : 'difference'} needs the probability that, in the random document, ${A} leads from ${X} to a node ${y} and ${B} leads from ${X} to a node ${z} such that ${y} and ${z} have ${same} for the attribute ${e}. It holds at ${X} when this probability is at least ${m(f.qText)}.`],
+      ['The pairs', `A pair is a target ${y} of ${A} and a target ${z} of ${B} with ${same} for ${e}. The targets and the data are fixed by the model, so the pairs are built before any probability is used. A pair exists when ${y} and ${z} both exist. So the problem is the probability that at least one pair exists.`],
+      ['The trees', `A pair exists exactly when every choice on the way from the root to ${y} and on the way from the root to ${z} is made. The two ways together form a tree, and a choice that is on both is in it once. ${m('\\mathrm{PairTree}')} returns the choices of this tree. A mux node chooses at most one child, so a pair whose two ways separate at a mux node never exists and is left out.`],
+      ['The probability', `At least one pair exists exactly when at least one tree happens. Two trees can share choices, and then they are neither independent nor disjoint. So ${m('\\mathrm{probAtLeastOnePair}')} uses the law of total probability. It takes a choice and computes two cases. When the choice is made, the trees no longer need it. When it is not made, the trees that need it are removed. A mux node is split as a whole, with one case for each child and one for no child. A tree with no choice left gives ${m('1')}, and no tree left gives ${m('0')}.`],
+      ['The answer', `The probability that at least one pair exists is compared with ${m(f.qText)}.`],
+    ];
   }
   private valueTex(value: Value): string {
     switch (value.t) {
@@ -142,6 +214,7 @@ class Run {
     const v = { ...top.vis, ...over };
     this.steps.push({
       part: this.open[this.open.length - 1],
+      chapter: this.chapterNow(),
       stack: this.stack.map(({ proc, args, line: at }) => ({ proc, args, line: at })),
       say,
       at: v.at,
@@ -202,24 +275,32 @@ class Run {
       }
       case 'dia': {
         const A = m(pathTex(f.a));
+        this.outline(this.thresholdStages(f, x));
+        this.stage(0);
         this.emit('dia', `The formula is a threshold. It holds at ${X} when the probability that, in the random document, ${A} leads from ${X} to some node is at least ${m(f.qText)}.`, [x]);
         this.emit('dia.r', `${m(`\\mathrm{probAtLeastOneTarget}(${pathTex(f.a)},\\,${this.n(x)},\\,r)`)} computes this probability. It starts at the root ${m(`r = ${this.n(0)}`)}, which exists in every possible document, and goes down.`, [0, x]);
         const shared = { targets: null as number[] | null, vis: this.vis(x) };
         const pr = this.atLeastOneTarget(f.a, x, 0, shared);
         this.probs.push({ x, dia: f, value: pr });
         v = cmp(pr, f.q) >= 0;
+        this.stage(3);
         this.emit('dia.r', `The probability is ${m(num(pr))}, and ${m(`${num(pr)} ${v ? '\\ge' : '<'} ${f.qText}`)}. Returns ${truth(v)}.`, [x], shared.vis);
+        this.endOutline();
         break;
       }
       default: {
         const k = f.t;
         const same = k === 'eq' ? 'the same value' : 'different values';
         const e = labelTex(f.e);
+        this.outline(this.dataStages(f, x));
+        this.stage(0);
         this.emit(k, `The formula is a data ${k === 'eq' ? 'equality' : 'difference'}. It holds at ${X} when the probability that, in the random document, ${m(pathTex(f.a))} leads from ${X} to a node ${m('y')} and ${m(pathTex(f.b))} leads from ${X} to a node ${m('z')}, where ${m('y')} and ${m('z')} have ${same} for the attribute ${m(e)}, is at least ${m(f.qText)}.`, [x]);
+        this.stage(1);
         this.emit(`${k}.pairs`, `First the pairs ${m('(y, z)')} of targets with ${same} for ${m(e)}. They do not depend on the probabilities.`, [x]);
         const pairs = this.pairs(f, x);
         const ys = sorted(pairs.map(([y]) => y));
         const zs = sorted(pairs.map(([, z]) => z));
+        this.stage(2);
         this.emit(`${k}.init`, pairs.length === 0
           ? 'There is no pair, so pairTrees stays empty.'
           : `${pairs.length === 1 ? 'There is 1 pair' : `There are ${pairs.length} pairs`}. For each pair, the choices that have to be made for its two nodes to exist are collected as a tree.`, [x], { a: ys, b: zs });
@@ -244,11 +325,14 @@ class Run {
               : `No mux node separates ${pair}. Its tree is already in pairTrees, which is a set and still has ${has}.`, [y, z, ...tree], { a: [y], b: [z], reach: way });
           }
         } });
+        this.stage(3);
         this.emit(`${k}.r`, `${m('\\mathrm{probAtLeastOnePair}')} computes the probability that at least one pair exists, from the trees in pairTrees.`, [x], { a: ys, b: zs });
         const pr = this.atLeastOnePair(trees, true);
         this.probs.push({ x, dia: f, value: pr });
         v = cmp(pr, f.q) >= 0;
+        this.stage(4);
         this.emit(`${k}.r`, `The probability is ${m(num(pr))}, and ${m(`${num(pr)} ${v ? '\\ge' : '<'} ${f.qText}`)}. Returns ${truth(v)}.`, [x], { a: ys, b: zs, reach: this.wayTo([...ys, ...zs]) });
+        this.endOutline();
       }
     }
     this.leave({ t: 'bool', v });
@@ -307,6 +391,7 @@ class Run {
     const V = m(this.n(v));
     this.enter('probAtLeastOneTarget', `${call},\\,${this.n(v)}`, shared.vis, shared.targets === null ? {} : { brief: `\\mathrm{probAtLeastOneTarget}(\\dots,\\,${this.n(v)})` });
     if (shared.targets === null) {
+      this.stage(1);
       this.emit('tgt', `The first line asks whether ${V} is a target. So ${m(`\\mathrm{Target}(${call})`)} is needed: the nodes where ${m(pathTex(a))} ends when it starts at ${m(this.n(x))}.`, [v]);
       shared.targets = this.target(a, x);
       shared.vis.a = shared.targets;
@@ -315,6 +400,7 @@ class Run {
       this.emit('tgt', count
         ? `${m(`\\mathrm{Target}(${call}) = ${this.set(shared.targets)}`)}. The coloured edges are ${m(`\\mathrm{Reach}(${call})`)}: the way from the root to each target. The question is now the probability that at least one target exists.`
         : `${m(`\\mathrm{Target}(${call}) = \\varnothing`)}: the path ends nowhere, so no document has a target.`, [x, ...shared.targets]);
+      this.stage(2);
     }
     const targets = shared.targets;
     const done = (value: Q) => {
@@ -496,11 +582,11 @@ export function trace(doc: Doc, x: number, formula: Form, limit = 4000): Trace {
   const run = new Run(doc, limit);
   try {
     const holds = run.check(x, formula);
-    return { steps: run.steps, parts: run.parts, holds, stopped: false, probs: run.probs };
+    return { steps: run.steps, parts: run.parts, chapters: run.chapters, holds, stopped: false, probs: run.probs };
   } catch (e) {
     if (!(e instanceof TooLong)) throw e;
     run.close();
-    return { steps: run.steps, parts: run.parts, holds: null, stopped: true, probs: run.probs };
+    return { steps: run.steps, parts: run.parts, chapters: run.chapters, holds: null, stopped: true, probs: run.probs };
   }
 }
 
