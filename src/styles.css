@@ -422,7 +422,7 @@ button.call-fold { cursor: pointer; }
 .ct-nodes button.on { border-color: var(--ink); cursor: default; }
 .ct-nodes button:focus-visible, .fig-item:focus-visible, .fig-more:focus-visible { outline: var(--thin) solid var(--ink); outline-offset: 1px; }
 .ct-nodes .katex { font-size: 1em; }
-.fig-row { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 6px 2px; }
+.fig-row { display: flex; flex-wrap: wrap; justify-content: center; align-items: flex-end; gap: 6px 2px; }
 .fig-item { display: flex; flex-direction: column; align-items: center; gap: 1px; padding: 4px 2px 3px; border: var(--thin) solid transparent; border-radius: 4px; background: transparent; color: var(--ink); font: inherit; cursor: pointer; }
 .fig-item:hover { background: color-mix(in srgb, var(--ink) 6%, transparent); }
 .fig-item.on { border-color: var(--ink); }
