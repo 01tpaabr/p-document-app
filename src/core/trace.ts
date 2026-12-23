@@ -78,17 +78,17 @@ interface Vis {
 
 class TooLong extends Error {}
 
-const m = (tex: string) => `$${tex}$`;
-const sorted = (xs: Iterable<number>) => [...new Set(xs)].sort((p, q) => p - q);
-const num = (q: Q) => {
+export const m = (tex: string) => `$${tex}$`;
+export const sorted = (xs: Iterable<number>) => [...new Set(xs)].sort((p, q) => p - q);
+export const num = (q: Q) => {
   const f = fmt(q);
   return f.exact ? f.text : `\\tfrac{${q.n}}{${q.d}}`;
 };
-const plain = (q: Q) => {
+export const plain = (q: Q) => {
   const f = fmt(q);
   return f.exact ? f.text : `${q.n}/${q.d}`;
 };
-const truth = (v: boolean) => (v ? 'true' : 'false');
+export const truth = (v: boolean) => (v ? 'true' : 'false');
 const hasTest = (a: Path): boolean => a.t === 'test' || ((a.t === 'seq' || a.t === 'union') && (hasTest(a.a) || hasTest(a.b)));
 
 class Run {
@@ -278,13 +278,33 @@ class Run {
         this.outline(this.thresholdStages(f, x));
         this.stage(0);
         this.emit('dia', `The formula is a threshold. It holds at ${X} when the probability that, in the random document, ${A} leads from ${X} to some node is at least ${m(f.qText)}.`, [x]);
-        this.emit('dia.r', `${m(`\\mathrm{probAtLeastOneTarget}(${pathTex(f.a)},\\,${this.n(x)},\\,r)`)} computes this probability. It starts at the root ${m(`r = ${this.n(0)}`)}, which exists in every possible document, and goes down.`, [0, x]);
-        const shared = { targets: null as number[] | null, vis: this.vis(x) };
-        const pr = this.atLeastOneTarget(f.a, x, 0, shared);
-        this.probs.push({ x, dia: f, value: pr });
-        v = cmp(pr, f.q) >= 0;
-        this.stage(3);
-        this.emit('dia.r', `The probability is ${m(num(pr))}, and ${m(`${num(pr)} ${v ? '\\ge' : '<'} ${f.qText}`)}. Returns ${truth(v)}.`, [x], shared.vis);
+        const call = `${pathTex(f.a)},\\,${this.n(x)}`;
+        this.stage(1);
+        this.emit('dia.none', `This line asks whether there is a target. So ${m(`\\mathrm{Target}(${call})`)} is needed: the nodes where ${A} ends when it starts at ${X}.`, [x]);
+        const targets = this.target(f.a, x);
+        const shared = { targets, vis: this.vis(x) };
+        shared.vis.a = targets;
+        shared.vis.reach = this.wayTo(targets);
+        let pr: Q;
+        if (targets.length === 0) {
+          this.emit('dia.none', `${m(`\\mathrm{Target}(${call}) = \\varnothing`)}: the path ends nowhere.`, [x]);
+          pr = ZERO;
+          v = cmp(pr, f.q) >= 0;
+          this.stage(2);
+          this.emit('dia.none.r', `No possible document has a target, so the probability is ${m('0')}.`, [x]);
+          this.probs.push({ x, dia: f, value: pr });
+          this.stage(3);
+          this.emit('dia.none.r', `${m(`0 ${v ? '\\ge' : '<'} ${f.qText}`)}. Returns ${truth(v)}.`, [x]);
+        } else {
+          this.emit('dia.none', `${m(`\\mathrm{Target}(${call}) = ${this.set(targets)}`)}. The coloured edges are ${m(`\\mathrm{Reach}(${call})`)}: the way from the root to each target. The question is now the probability that at least one target exists.`, [x, ...targets], shared.vis);
+          this.stage(2);
+          this.emit('dia.r', `${m(`\\mathrm{probAtLeastOneTarget}(${call},\\,r)`)} computes this probability. It starts at the root ${m(`r = ${this.n(0)}`)}, which exists in every possible document, and goes down.`, [0, x], shared.vis);
+          pr = this.atLeastOneTarget(f.a, x, 0, shared);
+          this.probs.push({ x, dia: f, value: pr });
+          v = cmp(pr, f.q) >= 0;
+          this.stage(3);
+          this.emit('dia.r', `The probability is ${m(num(pr))}, and ${m(`${num(pr)} ${v ? '\\ge' : '<'} ${f.qText}`)}. Returns ${truth(v)}.`, [x], shared.vis);
+        }
         this.endOutline();
         break;
       }
@@ -386,22 +406,10 @@ class Run {
     return out;
   }
 
-  private atLeastOneTarget(a: Path, x: number, v: number, shared: { targets: number[] | null; vis: Vis }): Q {
+  private atLeastOneTarget(a: Path, x: number, v: number, shared: { targets: number[]; vis: Vis }): Q {
     const call = `${pathTex(a)},\\,${this.n(x)}`;
     const V = m(this.n(v));
-    this.enter('probAtLeastOneTarget', `${call},\\,${this.n(v)}`, shared.vis, shared.targets === null ? {} : { brief: `\\mathrm{probAtLeastOneTarget}(\\dots,\\,${this.n(v)})` });
-    if (shared.targets === null) {
-      this.stage(1);
-      this.emit('tgt', `The first line asks whether ${V} is a target. So ${m(`\\mathrm{Target}(${call})`)} is needed: the nodes where ${m(pathTex(a))} ends when it starts at ${m(this.n(x))}.`, [v]);
-      shared.targets = this.target(a, x);
-      shared.vis.a = shared.targets;
-      shared.vis.reach = this.wayTo(shared.targets);
-      const count = shared.targets.length;
-      this.emit('tgt', count
-        ? `${m(`\\mathrm{Target}(${call}) = ${this.set(shared.targets)}`)}. The coloured edges are ${m(`\\mathrm{Reach}(${call})`)}: the way from the root to each target. The question is now the probability that at least one target exists.`
-        : `${m(`\\mathrm{Target}(${call}) = \\varnothing`)}: the path ends nowhere, so no document has a target.`, [x, ...shared.targets]);
-      this.stage(2);
-    }
+    this.enter('probAtLeastOneTarget', `${call},\\,${this.n(v)}`, shared.vis, v === 0 ? {} : { brief: `\\mathrm{probAtLeastOneTarget}(\\dots,\\,${this.n(v)})` });
     const targets = shared.targets;
     const done = (value: Q) => {
       shared.vis.values.set(v, plain(value));

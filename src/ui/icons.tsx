@@ -139,3 +139,12 @@ export function KeysIcon() {
     </svg>
   );
 }
+
+export function InfoIcon() {
+  return (
+    <svg viewBox="0 0 22 22" aria-hidden="true">
+      <circle cx="11" cy="11" r="7.75" />
+      <path d="M11 10v5M11 6.75v.75" />
+    </svg>
+  );
+}

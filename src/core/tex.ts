@@ -32,36 +32,44 @@ export function textTex(value: string): string {
 
 export const setTex = (items: string[]) => (items.length ? `\\{${items.join(',\\,')}\\}` : '\\varnothing');
 
-export function pathTex(a: Path, inSeq = false): string {
-  switch (a.t) {
-    case 'down':
-      return '{\\downarrow}';
-    case 'test':
-      return `[${formTex(a.f)}]`;
-    case 'seq':
-      return pathTex(a.a, true) + pathTex(a.b, true);
-    case 'union': {
-      const s = `${pathTex(a.a)}\\cup ${pathTex(a.b)}`;
-      return inSeq ? `(${s})` : s;
+const MARK = '#7A1631';
+
+export function pathTex(a: Path, inSeq = false, mark?: object): string {
+  const tex = (() => {
+    switch (a.t) {
+      case 'down':
+        return '{\\downarrow}';
+      case 'test':
+        return `[${formTex(a.f, 0, mark)}]`;
+      case 'seq':
+        return pathTex(a.a, true, mark) + pathTex(a.b, true, mark);
+      case 'union': {
+        const s = `${pathTex(a.a, false, mark)}\\cup ${pathTex(a.b, false, mark)}`;
+        return inSeq ? `(${s})` : s;
+      }
     }
-  }
+  })();
+  return a === mark ? `\\textcolor{${MARK}}{${tex}}` : tex;
 }
 
-export function formTex(f: Form, level = 0): string {
-  switch (f.t) {
-    case 'prop':
-      return labelTex(f.p);
-    case 'not':
-      return `\\lnot ${formTex(f.f, 2)}`;
-    case 'and': {
-      const s = `${formTex(f.a, 1)}\\wedge ${formTex(f.b, 2)}`;
-      return level >= 2 ? `(${s})` : s;
+export function formTex(f: Form, level = 0, mark?: object): string {
+  const tex = (() => {
+    switch (f.t) {
+      case 'prop':
+        return labelTex(f.p);
+      case 'not':
+        return `\\lnot ${formTex(f.f, 2, mark)}`;
+      case 'and': {
+        const s = `${formTex(f.a, 1, mark)}\\wedge ${formTex(f.b, 2, mark)}`;
+        return level >= 2 ? `(${s})` : s;
+      }
+      case 'dia':
+        return `\\langle ${pathTex(f.a, false, mark)}\\rangle_{${f.qText}}`;
+      default:
+        return `\\langle ${pathTex(f.a, false, mark)}${f.t === 'eq' ? '=' : '\\neq'}_{${labelTex(f.e)}}${pathTex(f.b, false, mark)}\\rangle_{${f.qText}}`;
     }
-    case 'dia':
-      return `\\langle ${pathTex(f.a)}\\rangle_{${f.qText}}`;
-    default:
-      return `\\langle ${pathTex(f.a)}${f.t === 'eq' ? '=' : '\\neq'}_{${labelTex(f.e)}}${pathTex(f.b)}\\rangle_{${f.qText}}`;
-  }
+  })();
+  return f === mark ? `\\textcolor{${MARK}}{${tex}}` : tex;
 }
 
 const SIGNS: Record<string, string> = {

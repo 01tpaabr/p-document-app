@@ -5,7 +5,8 @@ import { indexTree, validate, type Doc, type TNode } from './pdoc';
 import { asTyped, parseFormula, type Dia, type Form, type Path } from './formula';
 import { Checker } from './mc';
 import { explain, inDocument } from './explain';
-import { type Chapter, type Trace, land, passedCalls, trace } from './trace';
+import { type Chapter, type Trace, land, passedCalls, plain as plainQ, trace } from './trace';
+import { type CallRun, callRun, toCalls, toLines } from './calls';
 import { PSEUDOCODE } from './pseudocode';
 import { Semantics, worlds } from './worlds';
 import { PxSpace, agrees } from './pxspace';
@@ -811,7 +812,7 @@ describe('the run of the model checking procedures, step by step', () => {
     const t = trace(lib, 0, form('⟨↓↓↓[book]⟩_0.9'));
     expect(t.chapters.map(c => c.title)).toEqual(['The question', 'The targets', 'The probability', 'The answer']);
     const [question, targets, probability, answer] = t.chapters;
-    expect([question.first, question.last]).toEqual([0, 1]);
+    expect([question.first, question.last]).toEqual([0, 0]);
     const target = t.parts.find(p => p.proc === 'Target')!;
     expect([targets.first, targets.last]).toEqual([target.first - 1, target.last + 1]);
     expect(probability.first).toBe(target.last + 2);
@@ -845,13 +846,15 @@ describe('the run of the model checking procedures, step by step', () => {
     const t = trace(lib, 0, form('⟨↓↓↓[book]⟩_0.9'));
     const calls = t.parts.filter(p => p.kind === 'call');
     expect(calls.length).toBe(60);
-    const [check, first, target] = t.parts;
+    const [check, target] = t.parts;
+    const first = t.parts.find(p => p.proc === 'probAtLeastOneTarget')!;
     expect(check.proc).toBe('Check');
     expect(check.value).toEqual({ t: 'bool', v: true });
-    expect(first.proc).toBe('probAtLeastOneTarget');
-    expect(first.parent).toBe(0);
     expect(target.proc).toBe('Target');
-    expect(target.parent).toBe(1);
+    expect(target.parent).toBe(0);
+    expect(first.parent).toBe(0);
+    expect(first.first).toBe(target.last + 3);
+    expect(t.steps[target.first - 1].stack[0].line).toBe('dia.none');
     expect(target.last - target.first + 1).toBe(110);
     expect(target.value?.t === 'nodes' && target.value.v.length).toBe(11);
     expect(target.result).toMatch(/\\dots\\}\\ \\text\{\(11 nodes\)\}$/);
@@ -866,6 +869,23 @@ describe('the run of the model checking procedures, step by step', () => {
     expect(land(neq, loop.first + 3, 1, 'out')).toBe(loop.last + 1);
     expect(neq.steps[loop.last + 1].stack[0].line).toBe('neq.r');
     console.log(`library: ${calls.length} calls and ${t.parts.length - calls.length} loops in ⟨↓↓↓[book]⟩_0.9, the loop of the 77 pairs has ${loop.last - loop.first + 1} steps`);
+  });
+
+  it('returns 0 ≥ q for a threshold with no target, without a call of probAtLeastOneTarget', () => {
+    const lib = doc(LIBRARY);
+    for (const [src, holds] of [['⟨↓↓↓↓↓⟩_0.5', false], ['⟨↓↓↓↓↓⟩_0', true]] as const) {
+      const f = form(src);
+      const t = trace(lib, 0, f);
+      lineExists(t);
+      canBeDrawn(t);
+      partsAreATree(t, lib, new Checker(lib));
+      chaptersAreStages(t);
+      expect(t.parts.some(p => p.proc === 'probAtLeastOneTarget')).toBe(false);
+      expect(t.steps[t.steps.length - 1].stack.map(fr => fr.line)).toEqual(['dia.none.r']);
+      expect(t.holds).toBe(holds);
+      expect(t.probs.map(p => fmt(p.value).text)).toEqual(['0']);
+      expect(new Checker(lib).diamond(0, f as Dia).holds).toBe(holds);
+    }
   });
 
   it('writes sentences that can be drawn when labels and data values have the characters of TeX', () => {
@@ -890,6 +910,258 @@ describe('the run of the model checking procedures, step by step', () => {
     const says = trace(d, 0, form('⟨↓ =_e ↓↓⟩_0.5')).steps.map(s => s.say);
     expect(says.some(say => say.includes('a\\$b'))).toBe(true);
     console.log(`TeX characters: 6 formulas on one p-document of 10 nodes, ${drawn.size - before} more TeX parts drawn`);
+  });
+
+  describe('as the tree of its main calls', () => {
+    const isDia = (f: Form): f is Dia => f.t === 'dia' || f.t === 'eq' || f.t === 'neq';
+    const ids = new Map<object, number>();
+    const idOf = (o: object) => ids.get(o) ?? (ids.set(o, ids.size), ids.size - 1);
+    const same = (got: unknown, want: unknown, what: string) => {
+      if (got !== want) throw new Error(`${what}: ${String(got)}, not ${String(want)}`);
+    };
+
+    const isTheFormula = (run: CallRun, d: Doc, checker: Checker) => {
+      const { rows, steps } = run;
+      let figures = 0;
+      same(rows[0].parent, -1, 'the parent of the first row');
+      same(rows[0].enter, 0, 'the first step of the first row');
+      same(rows[0].leave, steps.length - 1, 'the last step of the first row');
+      rows.forEach((r, id) => {
+        same(r.id, id, 'the id of a row');
+        draws(r.label);
+        draws(r.result);
+        if ((r.each !== null) !== r.nodes.length > 1) throw new Error('a row names its nodes exactly when it has several');
+        if (r.each !== null) draws(r.each);
+        if (r.nodes.length === 0 || new Set(r.nodes).size !== r.nodes.length) throw new Error('a row has no node, or one twice');
+        if (id > 0) {
+          const q = rows[r.parent];
+          if (!(r.parent < id && q.enter < r.enter && r.leave < q.leave && r.depth === q.depth + 1 && q.kids.includes(id))) throw new Error(`row ${id} is not inside its parent`);
+          if (rows[id - 1].enter >= r.enter) throw new Error(`row ${id} does not begin after the row before it`);
+        }
+        const own = steps.map((s, i) => ({ s, i })).filter(({ s }) => s.row === id);
+        const kinds = own.map(({ s }) => s.kind).join(' ');
+        if (!/^(whole|begin( middle)? return)$/.test(kinds)) throw new Error(`row ${id} has the steps ${kinds}`);
+        same(own[0].i, r.enter, 'the first step of a row');
+        same(own[own.length - 1].i, r.leave, 'the last step of a row');
+        if ((kinds === 'whole') !== (r.kids.length === 0 && r.proc !== 'probAtLeastOneTarget' && !(r.proc === 'probAtLeastOnePair' && kinds !== 'whole'))) throw new Error(`row ${id}: one step exactly when nothing is below it`);
+        const kids = r.kids.map(k => rows[k]);
+        const below = kids.map(k => `${k.proc} ${idOf((k.proc === 'Target' ? k.path : k.form)!)}`).join(', ');
+        let want: string;
+        if (r.proc === 'Check') {
+          const f = r.form!;
+          for (const x of r.nodes) same(r.truth!.get(x), checker.check(x, f), 'the answer of Check');
+          if (f.t === 'prop') want = '';
+          else if (f.t === 'not') want = `Check ${idOf(f.f)}`;
+          else if (f.t === 'and') want = `Check ${idOf(f.a)}, Check ${idOf(f.b)}`;
+          else if (f.t === 'dia') {
+            const withTargets = r.nodes.filter(x => checker.target(f.a, x).length > 0);
+            want = `Target ${idOf(f.a)}${withTargets.length ? `, probAtLeastOneTarget ${idOf(f)}` : ''}`;
+            if (withTargets.length) same(kids[1].nodes.join(), withTargets.join(), 'the nodes of probAtLeastOneTarget');
+          } else want = `Target ${idOf(f.a)}, Target ${idOf(f.b)}, probAtLeastOnePair ${idOf(f)}`;
+          if (f.t !== 'dia') for (const k of kids) same(k.nodes.join(), r.nodes.join(), 'the nodes of a row below Check');
+        } else if (r.proc === 'Target') {
+          const a = r.path!;
+          for (const x of r.nodes) same(r.targets!.get(x)!.join(), [...checker.target(a, x)].sort((p, q) => p - q).join(), 'the set of Target');
+          if (a.t === 'down') want = '';
+          else if (a.t === 'seq') {
+            const mid = [...new Set(r.nodes.flatMap(x => checker.target(a.a, x)))].sort((p, q) => p - q);
+            want = `Target ${idOf(a.a)}${mid.length ? `, Target ${idOf(a.b)}` : ''}`;
+            if (mid.length) same(kids[1].nodes.join(), mid.join(), 'the nodes of the second part of a composition');
+          } else if (a.t === 'union') want = `Target ${idOf(a.a)}, Target ${idOf(a.b)}`;
+          else want = `Check ${idOf(a.f)}`;
+        } else {
+          want = '';
+          const f = r.form as Dia;
+          for (const x of r.nodes) if (!eq(r.prob!.get(x)!, checker.diamond(x, f).prob)) throw new Error('the number of a probability procedure is not the one of the model checker');
+        }
+        same(below, want, `the rows below row ${id}`);
+      });
+      steps.forEach((s, i) => {
+        const r = rows[s.row];
+        if (!(r.enter <= i && i <= r.leave)) throw new Error(`step ${i} is not in its row`);
+        if (s.line !== '' && !PSEUDOCODE[s.proc].lines.some(l => l.key === s.line)) throw new Error(`no line ${s.line} in ${s.proc}`);
+        if (s.views.length !== 1 && s.views.length !== r.nodes.length) throw new Error(`step ${i} has ${s.views.length} views`);
+        s.views.forEach((v, k) => {
+          reads(v.say);
+          same(v.x, s.views.length === 1 ? -1 : r.nodes[k], 'the node of a view');
+          for (const id of [...v.focus, ...v.a, ...v.b, ...v.reach, ...v.values.map(([n]) => n)]) if (!(id >= 0 && id < d.nodes.length)) throw new Error('a view names a node that the p-document does not have');
+          if (!v.figure) return;
+          figures++;
+          const x = v.x < 0 ? r.nodes[0] : v.x;
+          const dia = checker.diamond(x, r.form as Dia);
+          const choicesOf = (nodes: number[]) => nodes.filter(c => d.nodes[c].parent >= 0 && d.nodes[d.nodes[c].parent].kind !== 'ord');
+          const product = (cs: number[]) => cs.reduce((q, c) => mulQ(q, d.nodes[c].prob!), ONE);
+          if (v.figure.kind === 'chains') {
+            same(v.figure.chains.map(c => c.target).join(), dia.targetsA.join(), 'the targets of the chains');
+            for (const c of v.figure.chains) {
+              draws(c.text);
+              same(c.nodes[0], 0, 'the first node of a chain');
+              same(c.nodes[c.nodes.length - 1], c.target, 'the last node of a chain');
+              c.nodes.forEach((n, j) => j > 0 && same(d.nodes[n].parent, c.nodes[j - 1], 'the parent of a node of a chain'));
+              same(c.choices.join(), choicesOf(c.nodes).join(), 'the choices of a chain');
+              if (!eq(c.prob, product(c.choices))) throw new Error('the probability of a chain is not the product of its choices');
+            }
+            if (s.kind === 'return') same(new Map(v.values).get(0), plainQ(dia.prob), 'the number at the root');
+          } else {
+            same(v.figure.pairs.map(p => `${p.y} ${p.z}`).join(), dia.pairs.map(([y, z]) => `${y} ${z}`).join(), 'the pairs of the trees');
+            const different = new Set<string>();
+            for (const p of v.figure.pairs) {
+              draws(p.text || '0');
+              const tree = checker.pairTree(p.y, p.z);
+              same(p.separated, tree === null, 'whether a pair is separated');
+              same(p.choices.join(), choicesOf(p.nodes).join(), 'the choices of the tree of a pair');
+              same(p.nodes.join(), [...checker.reachOf([p.y, p.z])].sort((a, b) => a - b).join(), 'the nodes of the tree of a pair');
+              if (tree === null) same(p.prob, null, 'the probability of a separated pair');
+              else {
+                same(p.choices.join(), tree.join(), 'the choices that PairTree returns');
+                if (!eq(p.prob!, product(tree))) throw new Error('the probability of a tree is not the product of its choices');
+                different.add(tree.join());
+              }
+            }
+            same(v.figure.trees, different.size, 'the number of different trees');
+          }
+        });
+      });
+      return figures;
+    };
+
+    const hasTheCallsOf = (run: CallRun, t: Trace) => {
+      const inLines = new Set<string>();
+      for (const p of t.parts) {
+        if (p.kind !== 'call') continue;
+        if (p.proc === 'Check') inLines.add(`Check ${idOf(p.form!)} ${p.x}`);
+        else if (p.proc === 'Target') inLines.add(`Target ${idOf(p.path!)} ${p.x}`);
+        else if ((p.proc === 'probAtLeastOneTarget' || p.proc === 'probAtLeastOnePair') && t.parts[p.parent].proc === 'Check') inLines.add(`${p.proc} ${idOf(t.parts[p.parent].form!)} ${t.parts[p.parent].x}`);
+      }
+      const inRows = new Set<string>();
+      for (const r of run.rows) for (const x of r.nodes) inRows.add(`${r.proc} ${idOf((r.proc === 'Target' ? r.path : r.form)!)} ${x}`);
+      same([...inRows].sort().join('; '), [...inLines].sort().join('; '), 'the calls of the rows');
+      run.steps.forEach((s, i) => {
+        const j = toLines(run, t, i);
+        const r = run.rows[s.row];
+        const line = t.steps[j].stack[t.steps[j].stack.length - 1];
+        same(line.proc === 'Pairs' || line.proc === 'PairsDifferent' ? 'Check' : line.proc, r.proc, 'the procedure of the line of a row');
+        same(toCalls(run, t, j), r.enter, 'the row of the line of a row');
+      });
+      t.steps.forEach((_, j) => {
+        const i = toCalls(run, t, j);
+        if (!(i >= 0 && i < run.steps.length && run.rows[run.steps[i].row].enter === i)) throw new Error(`the line ${j} goes to no row`);
+      });
+    };
+
+    it('has the shape of the formula and the values of the model checker, on random p-documents', () => {
+      const rand = rng(20261222);
+      const DOCS = 300;
+      const FORMULAS = 6;
+      let runs = 0;
+      let rowCount = 0;
+      let stepCount = 0;
+      let several = 0;
+      let figures = 0;
+      let longest = 0;
+      let lineSteps = 0;
+      for (let i = 0; i < DOCS; i++) {
+        const d = indexTree(randomDoc(rand, 12));
+        if (validate(d).length) throw new Error('the generator made an invalid p-document');
+        for (let j = 0; j < FORMULAS; j++) {
+          const f = randomForm(rand, 3);
+          const checker = new Checker(d);
+          for (const n of d.nodes) {
+            if (n.kind !== 'ord') continue;
+            const run = callRun(d, n.id, f);
+            expect(run.holds).toBe(checker.check(n.id, f));
+            figures += isTheFormula(run, d, checker);
+            const t = trace(d, n.id, f, 20000);
+            if (!t.stopped) hasTheCallsOf(run, t);
+            runs++;
+            rowCount += run.rows.length;
+            stepCount += run.steps.length;
+            several += run.rows.filter(r => r.nodes.length > 1).length;
+            longest = Math.max(longest, run.steps.length);
+            lineSteps += t.steps.length;
+          }
+        }
+      }
+      console.log(`calls: ${DOCS} p-documents (at most 12 nodes), ${FORMULAS} formulas each, ${runs} runs, ${rowCount} rows of which ${several} with several nodes, ${stepCount} steps, longest ${longest}, ${figures} views with a drawing, against ${lineSteps} steps line by line`);
+    }, 60000);
+
+    it('gives the library runs in a few steps', () => {
+      const lib = doc(LIBRARY);
+      const f = form('⟨↓↓↓[book]⟩_0.9');
+      const run = callRun(lib, 0, f);
+      isTheFormula(run, lib, new Checker(lib));
+      hasTheCallsOf(run, trace(lib, 0, f));
+      expect(run.rows.map(r => `${r.proc} ${r.nodes.length}`)).toEqual([
+        'Check 1', 'Target 1', 'Target 1', 'Target 1', 'Target 1', 'Target 3', 'Target 7', 'Target 11', 'Check 11', 'probAtLeastOneTarget 1',
+      ]);
+      expect(run.steps.length).toBe(16);
+      expect(run.rows[5].each).toBe('x \\in \\{\\mathit{fiction},\\,\\mathit{classics},\\,\\mathit{science}\\}');
+      expect(run.rows[8].result).toBe('\\text{true at 11 of 11}');
+      expect(run.rows[9].result).toBe('1');
+      const chains = run.steps[run.rows[9].enter].views[0].figure!;
+      expect(chains.kind === 'chains' && chains.chains.length).toBe(11);
+      expect(run.holds).toBe(true);
+
+      const g = form('¬⟨↓[fiction]↓↓ =_price ↓[classics]↓↓⟩_0.01');
+      const none = callRun(lib, 0, g);
+      isTheFormula(none, lib, new Checker(lib));
+      hasTheCallsOf(none, trace(lib, 0, g));
+      expect(none.rows.length).toBe(19);
+      const last = none.rows[none.rows.length - 1];
+      expect(last.proc).toBe('probAtLeastOnePair');
+      expect(none.steps[last.enter].kind).toBe('whole');
+      expect(none.steps[last.enter].views[0].say).toContain('There is no pair');
+      expect(none.holds).toBe(true);
+
+      const empty = callRun(lib, 0, form('⟨↓↓↓↓↓⟩_0.5'));
+      isTheFormula(empty, lib, new Checker(lib));
+      expect(empty.rows.some(r => r.proc === 'probAtLeastOneTarget')).toBe(false);
+      expect(empty.steps[empty.steps.length - 1].line).toBe('dia.none.r');
+      expect(empty.holds).toBe(false);
+
+      const h = form('⟨↓↓[⟨↓⟩_0.5]⟩_0.3');
+      const nested = callRun(lib, 0, h);
+      isTheFormula(nested, lib, new Checker(lib));
+      hasTheCallsOf(nested, trace(lib, 0, h));
+      expect(nested.rows.find(r => r.proc === 'Check' && r.parent > 0)!.nodes.length).toBe(7);
+      const inner = nested.rows.filter(r => r.proc === 'probAtLeastOneTarget');
+      expect(inner.map(r => r.nodes.length)).toEqual([4, 1]);
+      expect(nested.steps[inner[0].enter].views.length).toBe(4);
+      console.log(`library: ⟨↓↓↓[book]⟩_0.9 in ${run.rows.length} rows and ${run.steps.length} steps, ¬⟨↓[fiction]↓↓ =_price ↓[classics]↓↓⟩_0.01 in ${none.rows.length} rows and ${none.steps.length} steps, ⟨↓↓[⟨↓⟩_0.5]⟩_0.3 in ${nested.rows.length} rows and ${nested.steps.length} steps`);
+    });
+
+    it('draws the chains and the trees of the examples of the article', () => {
+      const d = doc(TARGETS);
+      const run = callRun(d, 0, form('⟨↓↓ ∪ ↓[p]⟩_0.9'));
+      isTheFormula(run, d, new Checker(d));
+      const row = run.rows.find(r => r.proc === 'probAtLeastOneTarget')!;
+      const first = run.steps[row.enter].views[0];
+      const fig = first.figure!;
+      if (fig.kind !== 'chains') throw new Error('no chains');
+      expect(fig.chains.map(c => `${d.nodes[c.target].label}: ${c.text}`)).toEqual([
+        't1: 0.8\\cdot 0.6=0.48', 't2: 0.8\\cdot 0.3=0.24', 't3: 0.8\\cdot 0.5=0.4', 't4: 0.5\\cdot 0.4=0.2', 't5: 0.5',
+      ]);
+      expect(fig.chains[0].nodes.map(n => d.nodes[n].label)).toEqual(['r', 'v', 'a', 'u1', 't1']);
+      const numbers = new Map(run.steps[row.leave].views[0].values.map(([n, text]) => [d.nodes[n].label, text]));
+      expect([numbers.get('u1'), numbers.get('a'), numbers.get('r')]).toEqual(['0.9', '0.95', '0.904']);
+      expect(row.result).toBe('0.904');
+      expect(run.steps[run.steps.length - 1].views[0].say).toContain('0.904 \\ge 0.9');
+
+      const e = doc(PAIRS);
+      const pair = callRun(e, 0, form('⟨↓ =_e ↓↓⟩_0.5'));
+      isTheFormula(pair, e, new Checker(e));
+      const prow = pair.rows.find(r => r.proc === 'probAtLeastOnePair')!;
+      const trees = pair.steps[prow.enter].views[0].figure!;
+      if (trees.kind !== 'trees') throw new Error('no trees');
+      expect(trees.pairs.map(p => `(${e.nodes[p.y].label},${e.nodes[p.z].label}) ${p.separated ? 'never' : p.text}`)).toEqual([
+        "(a,b') 0.5\\cdot 0.5=0.25", "(a,m2') 0.5\\cdot 0.3=0.15", "(b,c') 0.5\\cdot 0.5=0.25", "(c,a') 0.5\\cdot 0.5=0.25", "(m2,m1') never",
+      ]);
+      expect(trees.trees).toBe(4);
+      expect(prow.label).toBe('\\mathrm{probAtLeastOnePair}(\\text{4 trees})');
+      expect(pair.steps[prow.leave].views[0].say).toContain('0.5\\cdot 0.825 + 0.5\\cdot 0.25 = 0.5375');
+      expect(pair.steps[prow.leave].line).toBe('ind.r');
+      expect(prow.result).toBe('0.5375');
+    });
   });
 });
 

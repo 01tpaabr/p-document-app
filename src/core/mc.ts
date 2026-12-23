@@ -116,7 +116,7 @@ export class Checker {
     if (f.t === 'dia') {
       const targets = this.target(f.a, x);
       const reach = this.reachOf(targets);
-      const { value, expr } = this.probAtLeastOneTarget(new Set(targets), reach, 0);
+      const { value, expr } = targets.length === 0 ? { value: ZERO, expr: E_ZERO } : this.probAtLeastOneTarget(new Set(targets), reach, 0);
       r = {
         dia: f, targetsA: targets, targetsB: [], pairs: [], separated: [], reach,
         prob: value, expr, holds: cmp(value, f.q) >= 0,
